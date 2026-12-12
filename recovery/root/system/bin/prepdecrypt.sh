@@ -103,6 +103,12 @@ wait_for_service() {
 # even when they could not be read: keystore2 blocks until KeyMint registers,
 # and nothing decrypts without it.
 start_crypto_services() {
+	i=0
+	while grep -q ' /vendor ' /proc/mounts 2>/dev/null && [ "$i" -lt 5 ]; do
+		log_print 2 "Waiting for /vendor unmount before starting KeyMint..."
+		sleep 1
+		i=$((i + 1))
+	done
 	log_print 1 "Starting KeyMint..."
 	setprop ctl.start vendor.keymint-qti
 	wait_for_service vendor.keymint-qti running
@@ -211,8 +217,7 @@ check_encrypt() {
 	elif [ "$encrypt_type" = "block" ]; then
 		log_print 1 "Full Device Encryption (FDE) found."
 	else
-		log_print 0 "Unknown decryption type or type not set. Exiting script."
-		exit 1
+		log_print 1 "ro.crypto.type not set yet; continuing so version props and KeyMint initialize."
 	fi
 }
 
