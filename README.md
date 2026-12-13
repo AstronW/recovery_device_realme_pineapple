@@ -25,7 +25,8 @@ Works (verified on `RMX3850` / Android 17):
 
 Key fixes over upstream `twrp-16.0`:
 - Move `prepdecrypt.sh` and `prepdecrypt.rc` from `/odm` to `/system` so `Process_Fstab` mounting the ROM's `/odm` partition right after `twrp.modules.loaded=true` no longer masks `/odm/bin/prepdecrypt.sh`
-- Wait for `/vendor` to unmount before starting `vendor.keymint-qti`, and continue when `ro.crypto.type` is not yet set at early boot so `prepdecrypt` always aligns ROM OS/patch props and starts KeyMint
+- Wait for `/vendor` to unmount (and for `qseecomd` listeners) before starting any ramdisk `/vendor` HALs (`gatekeeper`, `secure_element`, `weaver_nxp`, `vibrator`, `ssgtzd`, `health`, `keymint-qti`), preventing `EBUSY` `/vendor` unmount lockups during `Process_Fstab`
+- Store OrangeFox settings and themes in `/data/recovery/Fox/` (`OF_USE_DATA_RECOVERY_FOR_SETTINGS=1`) so language/theme preferences persist across reboots without writing to `/persist`
 - Declare `android.se.omapi` (`ISecureElementService/default`) in `recovery-device.xml` so `se_omapi` registers cleanly with `servicemanager` for `weaver_nxp`
 - Remove obsolete `FOX_USE_NANO_EDITOR=1` flag for `fox_16.0`
 - Tune `TW_MAX_BRIGHTNESS` (`4094`) and `TW_CUSTOM_CPU_TEMP_PATH` (`thermal_zone10` / `cpuss-0`) for `bale_se` (`RMX3850`)
