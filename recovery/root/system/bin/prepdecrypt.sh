@@ -201,11 +201,10 @@ update_default_values() {
 			$5 "$4"
 		else
 			log_print 0 "No Original $3 found. Setting default value..."
-			osver=$osver_twrp
-			patchlevel=$patchlevel_twrp
-			$setprop_bin "$4" "$1"
+			default_val="$6"
+			$setprop_bin "$4" "$default_val"
 			log_print 2 "Updating $DEFAULTPROP with default $3..."
-			echo "$4=$1" >>"/$DEFAULTPROP"
+			echo "$4=$default_val" >>"/$DEFAULTPROP"
 			$5 "$4"
 		fi
 	else
@@ -367,8 +366,8 @@ if [ "$sdkver" -ge 26 ]; then
 	check_setpatch_override
 	log_print 1 "SETPATCH=$SETPATCH"
 	if [ "$SETPATCH" = false ]; then
-		update_default_values "$osver" "$osver_orig" "OS version" "ro.build.version.release" osver_default_value
-		update_default_values "$patchlevel" "$patchlevel_orig" "Security Patch Level" "ro.build.version.security_patch" patchlevel_default_value
+		update_default_values "$osver" "$osver_orig" "OS version" "ro.build.version.release" osver_default_value "$osver_twrp"
+		update_default_values "$patchlevel" "$patchlevel_orig" "Security Patch Level" "ro.build.version.security_patch" patchlevel_default_value "$patchlevel_twrp"
 	else
 		log_print 2 "Build tree is Oreo or above. Proceed with setting props..."
 
@@ -403,7 +402,7 @@ if [ "$sdkver" -ge 26 ]; then
 					venpatchlevel=$(getprop ro.vendor.build.security_patch)
 					log_print 2 "Current Vendor Security Patch Level: $venpatchlevel"
 					venpatchlevel_device=$(grep -i -m 1 'ro.vendor.build.security_patch=' "$TEMPVEN/$BUILDPROP" | cut -f2 -d'=' -s)
-					if ! [ "$venpatchlevel" = "venpatchlevel_device" ]; then
+					if [ -n "$venpatchlevel_device" ] && [ "$venpatchlevel" != "$venpatchlevel_device" ]; then
 						$setprop_bin "ro.vendor.build.security_patch" "$venpatchlevel_device"
 						sed -i "s/ro.vendor.build.security_patch=.*/ro.vendor.build.security_patch=""$venpatchlevel_device""/g" "/$DEFAULTPROP"
 						venpatchlevel_new=$(getprop ro.vendor.build.security_patch)

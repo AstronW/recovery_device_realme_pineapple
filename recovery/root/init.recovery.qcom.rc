@@ -50,13 +50,13 @@ on fs
     chmod 0771 /mnt/vendor/persist
     restorecon /mnt/vendor/persist
     mount ext4 /dev/block/by-name/persist /mnt/vendor/persist rw
-    mount ext4 /dev/block/by-name/persist /persist rw
     install_keyring
 
 
 service post-boot-script /system/bin/sh -c /vendor/bin/init.kernel.post_boot.sh
     user root
     group root
+    disabled
     oneshot
     seclabel u:r:recovery:s0
 
@@ -86,3 +86,4 @@ on property:twrp.modules.loaded=true
 on property:crypto.ready=1
     wait /sys/class/power_supply/battery 5
     start vendor.health-default
+    start post-boot-script
