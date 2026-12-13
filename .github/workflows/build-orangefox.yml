@@ -1,0 +1,187 @@
+name: Build OrangeFox Recovery (fox_16.0)
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish built images as a GitHub Release"
+        type: boolean
+        default: false
+      release_tag:
+        description: "Release tag (optional, defaults to R12.0-fox16-YYYYMMDD-runID)"
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+
+    steps:
+      - name: Checkout device tree
+        uses: actions/checkout@v4
+
+      - name: Free disk space and configure build workspace & swap
+        shell: bash
+        run: |
+          set -e
+          echo "=== Disk usage before cleanup ==="
+          df -h
+
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/local/lib/android \
+            /opt/ghc \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost \
+            /usr/share/swift \
+            /usr/local/share/powershell \
+            /usr/local/lib/node_modules || true
+          sudo docker image prune -af || true
+          sudo apt-get clean
+
+          root_avail=$(df -BG --output=avail / | tail -n 1 | tr -dc '0-9')
+          mnt_avail=0
+          if mountpoint -q /mnt 2>/dev/null; then
+            mnt_avail=$(df -BG --output=avail /mnt | tail -n 1 | tr -dc '0-9')
+          fi
+          echo "Available space: /=${root_avail}G, /mnt=${mnt_avail}G"
+
+          if [ "$mnt_avail" -ge "$root_avail" ] && [ "$mnt_avail" -ge 55 ]; then
+            FOX_DIR="/mnt/orangefox_16"
+            SWAP_FILE="/swapfile_build"
+            SWAP_AVAIL="$root_avail"
+            if [ -f /mnt/swapfile ]; then
+              sudo swapoff /mnt/swapfile || true
+              sudo rm -f /mnt/swapfile
+            fi
+          else
+            FOX_DIR="$HOME/orangefox_16"
+            SWAP_FILE="/mnt/swapfile_build"
+            SWAP_AVAIL="$mnt_avail"
+            if ! mountpoint -q /mnt 2>/dev/null || [ "$mnt_avail" -lt 14 ]; then
+              SWAP_FILE="/swapfile_build"
+              SWAP_AVAIL="$root_avail"
+            fi
+          fi
+
+          if [ "$SWAP_AVAIL" -ge 16 ]; then
+            echo "Creating 12G swapfile at $SWAP_FILE..."
+            sudo fallocate -l 12G "$SWAP_FILE"
+            sudo chmod 600 "$SWAP_FILE"
+            sudo mkswap "$SWAP_FILE"
+            sudo swapon "$SWAP_FILE"
+          fi
+
+          sudo mkdir -p "$FOX_DIR"
+          sudo chown -R "$(id -u):$(id -g)" "$FOX_DIR"
+          echo "FOX_DIR=$FOX_DIR" >> "$GITHUB_ENV"
+
+          echo "=== Disk & memory after setup ==="
+          df -h
+          free -h
+
+      - name: Install build dependencies and repo tool
+        shell: bash
+        run: |
+          set -e
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential cpio curl flex g++-multilib gcc-multilib \
+            git gnupg gperf libelf-dev liblz4-tool libncurses-dev libssl-dev \
+            libxml2 libxml2-utils lz4 python-is-python3 python3 rsync \
+            schedtool squashfs-tools unzip xsltproc zip zlib1g-dev zstd
+          sudo curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o /usr/local/bin/repo
+          sudo chmod a+rx /usr/local/bin/repo
+
+      - name: Sync OrangeFox fox_16.0 manifest and install device tree
+        shell: bash
+        run: |
+          set -e
+          git config --global user.name "GitHub Actions"
+          git config --global user.email "actions@users.noreply.github.com"
+          git config --global color.ui false
+
+          cd "$FOX_DIR"
+          repo init --depth=1 -u https://gitlab.com/OrangeFox/Manifest.git -b fox_16.0
+          repo sync -c -j8 --no-clone-bundle --no-tags --force-sync
+
+          mkdir -p "$FOX_DIR/device/realme/pineapple"
+          rsync -a --exclude='.git' --exclude='.github' "$GITHUB_WORKSPACE/" "$FOX_DIR/device/realme/pineapple/"
+
+          # Reclaim ~15-20 GiB before compiling
+          rm -rf "$FOX_DIR/.repo"
+          df -h
+
+      - name: Build OrangeFox recoveryimage
+        shell: bash
+        run: |
+          set -e
+          cd "$FOX_DIR"
+          export _JAVA_OPTIONS="-Xmx4g"
+          export FOX_BUILD_DEVICE=pineapple
+          source build/envsetup.sh
+          lunch twrp_pineapple-bp2a-eng
+          mka -j"$(nproc)" adbd recoveryimage
+
+      - name: Verify built image and collect artifacts
+        shell: bash
+        run: |
+          set -e
+          OUT_DIR="$FOX_DIR/out/target/product/pineapple"
+          ART_DIR="$GITHUB_WORKSPACE/artifacts"
+          mkdir -p "$ART_DIR"
+
+          ls -lh "$OUT_DIR"/recovery.img "$OUT_DIR"/OrangeFox*
+
+          # Sanity-check key fixes inside ramdisk-recovery.img
+          lz4 -dc "$OUT_DIR/ramdisk-recovery.img" | cpio -tv 2>/dev/null | grep -E "system/bin/prepdecrypt\.sh|system/etc/init/prepdecrypt\.rc|system/lib64/libbinder_ndk\.so"
+          lz4 -dc "$OUT_DIR/ramdisk-recovery.img" | cpio -i --to-stdout system/etc/vintf/manifest/recovery-device.xml 2>/dev/null | grep -q "android.se.omapi"
+          strings "$OUT_DIR/recovery/root/system/bin/recovery" | grep -q "/data/recovery"
+          strings "$OUT_DIR/recovery/root/system/bin/recovery" | grep -q "thermal_zone10"
+          echo "All ramdisk sanity checks passed!"
+
+          cp -f "$OUT_DIR"/OrangeFox-*.img "$ART_DIR/"
+          cp -f "$OUT_DIR"/OrangeFox-*.img.md5 "$ART_DIR/" || true
+          cp -f "$OUT_DIR"/OrangeFox-*.zip "$ART_DIR/"
+          cp -f "$OUT_DIR"/OrangeFox-*.zip.md5 "$ART_DIR/" || true
+          (cd "$ART_DIR" && sha256sum OrangeFox-*.img OrangeFox-*.zip > SHA256SUMS.txt)
+          cat "$ART_DIR/SHA256SUMS.txt"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: OrangeFox-R12.0-fox16-pineapple-${{ github.run_number }}
+          path: artifacts/*
+          retention-days: 30
+
+      - name: Publish GitHub Release (optional)
+        if: ${{ inputs.publish_release }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -e
+          TAG="${{ inputs.release_tag }}"
+          if [ -z "$TAG" ]; then
+            TAG="R12.0-fox16-$(date -u +%Y%m%d)-${{ github.run_number }}"
+          fi
+          {
+            echo "Automated OrangeFox R12.0 (\`fox_16.0\` / Android 16 base) build for realme \`pineapple\`."
+            echo ""
+            echo "- Settings & theme storage: \`/data/recovery/Fox/\` (\`OF_USE_DATA_RECOVERY_FOR_SETTINGS=1\`, zero writes to \`/persist\`)"
+            echo "- Built from commit \`${{ github.sha }}\`"
+            echo ""
+            echo "### SHA-256 Checksums"
+            echo '```text'
+            cat artifacts/SHA256SUMS.txt
+            echo '```'
+          } > release_notes.md
+          gh release create "$TAG" \
+            --target "${{ github.ref_name }}" \
+            --title "OrangeFox R12.0 Unofficial (fox_16.0) - pineapple ($TAG)" \
+            --notes-file release_notes.md \
+            artifacts/*
