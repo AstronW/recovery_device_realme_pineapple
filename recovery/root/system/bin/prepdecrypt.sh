@@ -104,11 +104,28 @@ wait_for_service() {
 # and nothing decrypts without it.
 start_crypto_services() {
 	i=0
-	while grep -q ' /vendor ' /proc/mounts 2>/dev/null && [ "$i" -lt 5 ]; do
-		log_print 2 "Waiting for /vendor unmount before starting KeyMint..."
+	while grep -q ' /vendor ' /proc/mounts 2>/dev/null && [ "$i" -lt 10 ]; do
+		log_print 2 "Waiting for /vendor unmount before starting ramdisk HALs..."
 		sleep 1
 		i=$((i + 1))
 	done
+	if grep -q ' /vendor ' /proc/mounts 2>/dev/null; then
+		log_print 0 "/vendor still mounted; detaching before starting ramdisk HALs."
+		umount -l /vendor 2>/dev/null
+	fi
+	i=0
+	while [ "$(getprop vendor.sys.listeners.registered)" != "true" ] && [ "$i" -lt 15 ]; do
+		log_print 2 "Waiting for qseecomd listeners..."
+		sleep 1
+		i=$((i + 1))
+	done
+	ln -sfn /firmware /vendor/firmware_mnt
+	setprop ctl.start vendor.ssgtzd
+	setprop ctl.start vendor.gatekeeper_default
+	setprop ctl.start vendor.secure_element
+	setprop ctl.start se_omapi
+	setprop ctl.start vendor.weaver_nxp
+	setprop ctl.start realme.vibrator
 	log_print 1 "Starting KeyMint..."
 	setprop ctl.start vendor.keymint-qti
 	wait_for_service vendor.keymint-qti running

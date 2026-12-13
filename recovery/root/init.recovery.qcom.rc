@@ -71,16 +71,10 @@ on boot
     setprop sys.usb.config adb
     start variant-script
 
-# qseecomd is up, so the HALs that reach a trustlet through it can follow.
-on property:vendor.sys.listeners.registered=true
-    start vendor.gatekeeper_default
-    start vendor.secure_element
-    start realme.vibrator
-    start vendor.weaver_nxp
-
 on property:twrp.modules.loaded=true
-    # KeyMint stays down until this has pointed the version properties at the
-    # installed system, so start it as early as the mapper nodes allow.
+    # Start prepdecrypt first so ADSP firmware waits do not delay it.
+    # All /vendor HALs are started from prepdecrypt.sh only after Process_Fstab
+    # has unmounted the ROM's /vendor partition, preventing EBUSY lockups.
     start odm.prepdecrypt
     # Mount firmware
     mkdir /firmware
@@ -88,11 +82,7 @@ on property:twrp.modules.loaded=true
     # Load ADSP firmware for PMIC
     wait /sys/kernel/boot_adsp/ssr
     write /sys/kernel/boot_adsp/ssr 1
-    wait /sys/class/power_supply/battery
-    start vendor.health-default
 
-on property:vendor.sys.listeners.registered=true
-    umount /vendor
-    symlink /firmware /vendor/firmware_mnt
-    start vendor.ssgtzd
-    start se_omapi
+on property:crypto.ready=1
+    wait /sys/class/power_supply/battery 5
+    start vendor.health-default

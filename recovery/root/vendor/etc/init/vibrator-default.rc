@@ -41,6 +41,7 @@ on boot
     chown system system /sys/class/leds/vibrator/rtp_going
 #endif /* OPLUS_FEATURE_CHG_BASIC */
 service realme.vibrator /vendor/bin/hw/vendor.oplus.hardware.vibrator-service
+    disabled
     class late_start
     user system
     group system input
