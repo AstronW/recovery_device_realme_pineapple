@@ -138,10 +138,10 @@ jobs:
           ls -lh "$OUT_DIR"/recovery.img "$OUT_DIR"/OrangeFox*
 
           # Sanity-check key fixes inside ramdisk-recovery.img
-          lz4 -dc "$OUT_DIR/ramdisk-recovery.img" | cpio -tv 2>/dev/null | grep -E "system/bin/prepdecrypt\.sh|system/etc/init/prepdecrypt\.rc|system/lib64/libbinder_ndk\.so"
+          lz4 -dc "$OUT_DIR/ramdisk-recovery.img" | cpio -tv 2>/dev/null | grep -E "system/bin/prepdecrypt\.sh|system/bin/init-cpu-temp\.sh|system/etc/init/prepdecrypt\.rc|system/lib64/libbinder_ndk\.so"
           lz4 -dc "$OUT_DIR/ramdisk-recovery.img" | cpio -i --to-stdout system/etc/vintf/manifest/recovery-device.xml 2>/dev/null | grep -q "android.se.omapi"
           strings "$OUT_DIR/recovery/root/system/bin/recovery" | grep -q "/data/recovery"
-          strings "$OUT_DIR/recovery/root/system/bin/recovery" | grep -q "thermal_zone10"
+          strings "$OUT_DIR/recovery/root/system/bin/recovery" | grep -q "/dev/cpu_temp"
           echo "All ramdisk sanity checks passed!"
 
           cp -f "$OUT_DIR"/OrangeFox-*.img "$ART_DIR/"

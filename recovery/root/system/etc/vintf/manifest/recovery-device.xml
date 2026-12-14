@@ -49,11 +49,6 @@
         <fqname>IWeaver/default</fqname>
     </hal>
     <hal format="aidl">
-        <name>vendor.oplus.hardware.keymint</name>
-        <version>1</version>
-        <fqname>IKeymintExt/strongbox</fqname>
-    </hal>
-    <hal format="aidl">
         <name>vendor.oplus.hardware.weaver</name>
         <version>1</version>
         <fqname>IWeaverExt/default</fqname>
